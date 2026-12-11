@@ -1,7 +1,12 @@
 # -*- coding: utf-8 -*-
 
+from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
+from django.http import HttpRequest
+from django.test import override_settings
 from django.urls import reverse
+from mock import Mock, patch
+
 from .base import TestCase
 
 
@@ -69,3 +74,23 @@ class LoginViewTest(TestCase):
         })
         self.assertEqual(response.status_code, 302)
         self.assertEqual(response['Location'], '/graphite/')
+
+
+class LDAPBackendTest(TestCase):
+    @override_settings(
+        AUTHENTICATION_BACKENDS=['graphite.account.ldapBackend.LDAPBackend'],
+        LDAP_USER_DN_TEMPLATE=None,
+        LDAP_USER_QUERY='(uid=%s)',
+    )
+    def test_authenticate_accepts_django_request(self):
+        user = User.objects.create_user(username='testuser')
+        ldap = Mock()
+        connection = ldap.initialize.return_value
+        connection.result.return_value = (None, [
+            ('uid=testuser', {'mail': [b'testuser@example.com']}),
+        ])
+
+        with patch.dict('sys.modules', ldap=ldap):
+            authenticated_user = authenticate(HttpRequest(), username='testuser', password='testpass')
+
+        self.assertEqual(authenticated_user, user)
