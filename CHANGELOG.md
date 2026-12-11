@@ -1,6 +1,6 @@
 # 1.2.0 (master/unreleased)
 
-* Nothing yet
+* Fix Django skipping the LDAP authentication backend (#2703).
 # 1.1.10
 ## graphite-web
 ### Bug Fixes
