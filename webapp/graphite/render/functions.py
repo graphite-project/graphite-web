@@ -21,6 +21,7 @@ import random
 import re
 import time
 
+from collections import deque
 from datetime import datetime, timedelta
 from functools import reduce
 from six.moves import range, zip
@@ -3912,47 +3913,67 @@ def stdev(requestContext, seriesList, points, windowTolerance=0.1):
 
   """
 
-  # For this we take the standard deviation in terms of the moving average
-  # and the moving average of series squares.
-  for (seriesIndex,series) in enumerate(seriesList):
+  for (seriesIndex, series) in enumerate(seriesList):
     series.tags['stdev'] = points
     name = "stdev(%s,%d)" % (series.name, int(points))
-    stdevSeries = series.copy(name=name, values=[])
+    stdevSeries = series.copy(name=name, step=series.step * series.valuesPerPoint, values=[])
 
-    validPoints = 0
-    currentSum = 0
-    currentSumOfSquares = 0
-    for (index, newValue) in enumerate(series):
-      # Mark whether we've reached our window size - dont drop points out otherwise
-      if index < points:
-        bootstrapping = True
-        droppedValue = None
-      else:
-        bootstrapping = False
-        droppedValue = series[index - points]
+    # Indexing a consolidated series gives raw values, not the points we saw.
+    history = deque() if series.valuesPerPoint > 1 else None
+    count = mean = m2 = origin = peak = nonfinite = 0
+    for i, value in enumerate(series):
+      if not points:
+        stdevSeries.append(None)
+        continue
+      if i >= points:
+        old = series[i - points] if history is None else history.popleft()
+        if old is not None:
+          if not math.isfinite(old):
+            nonfinite -= 1
+          else:
+            count -= 1
+            if not count:
+              mean = m2 = peak = 0
+            else:
+              # Remove the oldest value using the inverse Welford update.
+              delta = (old - origin) - mean
+              mean -= delta / count
+              m2 -= delta * ((old - origin) - mean)
+              # A large fall from the peak can expose cancellation, even
+              # across several removals. Recenter on the surviving points.
+              if m2 < 0.001 * peak or not math.isfinite(m2):
+                retained = history if history is not None else (
+                  series[j] for j in range(i - points + 1, i))
+                count = mean = m2 = 0
+                for x in retained:
+                  if x is not None and math.isfinite(x):
+                    if not count:
+                      origin = x
+                    count += 1
+                    delta = (x - origin) - mean
+                    mean += delta / count
+                    m2 += delta * ((x - origin) - mean)
+                peak = m2
 
-      # Track non-None points in window
-      if not bootstrapping and droppedValue is not None:
-        validPoints -= 1
-      if newValue is not None:
-        validPoints += 1
+      if history is not None:
+        history.append(value)
+      if value is not None:
+        if not math.isfinite(value):
+          nonfinite += 1
+        else:
+          # Center observations before updating to preserve small differences.
+          if not count:
+            origin = value
+          count += 1
+          delta = (value - origin) - mean
+          mean += delta / count
+          m2 += delta * ((value - origin) - mean)
+          if m2 > peak:
+            peak = m2
 
-      # Remove the value that just dropped out of the window
-      if not bootstrapping and droppedValue is not None:
-        currentSum -= droppedValue
-        currentSumOfSquares -= droppedValue**2
-
-      # Add in the value that just popped in the window
-      if newValue is not None:
-        currentSum += newValue
-        currentSumOfSquares += newValue**2
-
-      if validPoints > 0 and float(validPoints)/points >= windowTolerance:
-        try:
-          deviation = math.sqrt(validPoints * currentSumOfSquares - currentSum**2)/validPoints
-        except ValueError:
-          deviation = None
-        stdevSeries.append(deviation)
+      validPoints = count + nonfinite
+      if validPoints and validPoints / points >= windowTolerance:
+        stdevSeries.append(NAN if nonfinite else math.sqrt(m2 / count))
       else:
         stdevSeries.append(None)
 

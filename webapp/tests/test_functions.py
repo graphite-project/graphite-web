@@ -2460,6 +2460,47 @@ class FunctionsTest(TestCase):
 
         self.assertEqual(results, expectedResults)
 
+    def test_stdev_zero_points(self):
+        series = TimeSeries('test', 0, 3, 1, [1.0, 2.0, None])
+        self.assertEqual(list(functions.stdev({}, [series], 0)[0]), [None] * 3)
+
+    def test_stdev_nonfinite_expires(self):
+        for value in (float('inf'), float('nan')):
+            series = TimeSeries('test', 0, 3, 1, [value, 1.0, 2.0])
+            result = functions.stdev({}, [series], 2)[0]
+            self.assertTrue(math.isnan(result[0]))
+            self.assertTrue(math.isnan(result[1]))
+            self.assertEqual(result[2], 0.5)
+
+    def test_stdev_large_baseline(self):
+        series = TimeSeries('test', 0, 3, 1, [1e10, 1e10 + 1, 1e10 + 2])
+        result = functions.stdev({}, [series], 2)[0]
+        self.assertEqual(list(result), [0.0, 0.5, 0.5])
+
+    def test_stdev_expired_spike(self):
+        series = TimeSeries('test', 0, 6, 1, [1e18, 1.0, 1.0, 1.0, None, 3.0])
+        result = functions.stdev({}, [series], 2)[0]
+        self.assertEqual(list(result), [0.0, 5e17, 0.0, 0.0, 0.0, 0.0])
+
+    def test_stdev_consolidated_points(self):
+        series = TimeSeries('test', 0, 360, 60, [0.0, 2.0, 3.0, 5.0, 6.0, 8.0])
+        series.consolidate(2)
+        result = functions.stdev({}, [series], 2)[0]
+        self.assertEqual(result.datapoints(), [(0.0, 0), (1.5, 120), (1.5, 240)])
+
+    def test_stdev_window_slots_with_missing_points(self):
+        series = TimeSeries('test', 0, 7, 1, [None, 3.0, 5.0, None, None, 1.0, 7.0])
+        result = functions.stdev({}, [series], 3, windowTolerance=0.5)[0]
+        self.assertEqual(list(result), [None, None, 1.0, 1.0, None, None, 3.0])
+
+    def test_stdev_gradual_decay(self):
+        # No single expiration dominates, but older, larger windows still
+        # affect the answer if we only check the last change in variance.
+        data = [1e6 * 0.95**i for i in range(300)]
+        series = TimeSeries('test', 0, len(data), 1, data)
+        result = functions.stdev({}, [series], 5)[0]
+        self.assertAlmostEqual(result[-1], safe.safeStdDev(data[-5:]), places=10)
+
     def test_stdev_Nones(self):
         inputSeries = self._gen_series_list_with_data(
             key=['test.foo'],
