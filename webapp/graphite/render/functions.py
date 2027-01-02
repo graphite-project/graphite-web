@@ -1586,7 +1586,9 @@ def add(requestContext, seriesList, constant):
     """
     for series in seriesList:
         series.tags['add'] = constant
-        series.name = "add(%s,%d)" % (series.name, constant)
+        integer_constant = int(constant)
+        constant_label = integer_constant if constant == integer_constant else constant
+        series.name = "add(%s,%s)" % (series.name, constant_label)
         series.pathExpression = series.name
         for i, value in enumerate(series):
             try:
