@@ -1,6 +1,6 @@
 # 1.2.0 (master/unreleased)
 
-* Nothing yet
+* Preserve fractional constants in `add()` series names.
 # 1.1.10
 ## graphite-web
 ### Bug Fixes

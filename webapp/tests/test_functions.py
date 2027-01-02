@@ -3915,6 +3915,23 @@ class FunctionsTest(TestCase):
                 expected_value = original_value + 1.23
                 self.assertEqual(value, expected_value)
 
+    def test_add_constant_in_series_name(self):
+        for constant, label in [
+            (0.5, '0.5'),
+            (-0.5, '-0.5'),
+            (1.23, '1.23'),
+            (1.23456789, '1.23456789'),
+            (2.0, '2'),
+            (1234567.0, '1234567'),
+        ]:
+            with self.subTest(constant=constant):
+                series = TimeSeries('metric', 0, 3, 1, [1, None, 2])
+                result = functions.add({}, [series], constant)[0]
+                self.assertEqual(result.name, 'add(metric,%s)' % label)
+                self.assertEqual(result.pathExpression, result.name)
+                self.assertEqual(result.tags['add'], str(constant))
+                self.assertEqual(list(result), [1 + constant, None, 2 + constant])
+
     def test_sigmoid(self):
         seriesList = self._generate_series_list()
         # Leave the original seriesList undisturbed for verification
